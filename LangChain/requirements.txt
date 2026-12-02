@@ -42,7 +42,7 @@ SQLAlchemy
 mysql-connector-python
 
 # Applications, serving, and agents
-streamlit
+streamlit>=1.36
 gradio
 fastapi
 uvicorn

@@ -2,7 +2,7 @@
 
 A multi-agent research assistant built with LangChain, Groq, and Tavily. Enter a topic to search the web, scrape relevant sources, generate a structured report, and have a critic review the result.
 
-The project is designed to work with Groq and Tavily free-tier accounts where available. Provider access, model availability, and usage limits can change.
+The project is designed to work with Groq and Tavily free-tier accounts where available. It also supports conversational Q&A over uploaded PDFs. Provider access, model availability, and usage limits can change.
 
 ## How it works
 
@@ -26,9 +26,12 @@ The model IDs are configured by role in `agents.py`. The Search Agent and Critic
 ```
 .
 ├── app.py        # Streamlit interface
+├── research_page.py  # Web research page
+├── pdf_chat_page.py  # PDF chat page
 ├── pipeline.py   # Orchestrates the four steps, retry logic, context trimming
 ├── agents.py     # Model config, agents, writer and critic chains
 ├── tools.py      # Tavily search and web scraping tools
+├── pdf_rag.py    # PDF ingestion, retrieval, and chat history
 └── .env          # Local API keys (not committed)
 ```
 
@@ -48,13 +51,18 @@ If you already cloned the repository, change into `LangChain/26-MultiAgent_ReSea
 The project uses the following third-party Python libraries:
 
 - `beautifulsoup4` — extracts readable text from webpages.
+- `langchain-classic` — conversational retrieval chains.
+- `langchain-chroma` — vector storage for PDF chunks.
+- `langchain-community` and `pypdf` — PDF loading and chat history.
+- `langchain-huggingface` and `sentence-transformers` — local PDF embeddings.
+- `langchain-text-splitters` — PDF text chunking.
 - `langchain` and `langchain-core` — agent, tool, prompt, and chain components.
 - `langchain-groq` — Groq chat-model integration.
 - `langchain-tavily` — Tavily web-search integration.
 - `python-dotenv` — loads API keys from a local `.env` file.
 - `requests` — fetches webpage content.
 - `rich` — formats terminal output.
-- `streamlit` — runs the web interface.
+- `streamlit>=1.36` — navigation between the two pages.
 
 [`uv`](https://docs.astral.sh/uv/) is recommended: it is a fast Python package manager and typically installs and resolves packages faster than `pip`.
 
@@ -81,12 +89,19 @@ uv pip install \
   beautifulsoup4 \
   langchain \
   langchain-core \
+  langchain-classic \
+  langchain-chroma \
   langchain-groq \
+  langchain-huggingface \
   langchain-tavily \
+  langchain-text-splitters \
+  langchain-community \
+  pypdf \
+  sentence-transformers \
   python-dotenv \
   requests \
   rich \
-  streamlit
+  "streamlit>=1.36"
 ```
 
 You can also use Python's built-in `venv` with `pip`:
@@ -102,24 +117,30 @@ python -m pip install \
   beautifulsoup4 \
   langchain \
   langchain-core \
+  langchain-classic \
+  langchain-chroma \
   langchain-groq \
+  langchain-huggingface \
   langchain-tavily \
+  langchain-text-splitters \
+  langchain-community \
+  pypdf \
+  sentence-transformers \
   python-dotenv \
   requests \
   rich \
-  streamlit
+  "streamlit>=1.36"
 ```
 
 ### 3. Add your API keys
 
-Create a `.env` file in the project root:
+Create a `.env` file in the project root for Tavily:
 
 ```dotenv
-GROQ_API_KEY=your_groq_key
 TAVILY_API_KEY=your_tavily_key
 ```
 
-Get credentials from the [Groq Console](https://console.groq.com) and [Tavily](https://tavily.com). Keep `.env` private; do not commit real credentials.
+Enter your Groq API key directly in the Research Assistant or PDF Chat page when using the app. The command-line research pipeline prompts for the key without displaying it. Get credentials from the [Groq Console](https://console.groq.com) and [Tavily](https://tavily.com). Keep `.env` private; do not commit real credentials.
 
 ## Usage
 
@@ -129,7 +150,7 @@ Get credentials from the [Groq Console](https://console.groq.com) and [Tavily](h
 streamlit run app.py
 ```
 
-Enter a topic, click **Start Research**, and the results appear in four tabs: Final Report (downloadable as Markdown), Search Results, Scraped Research, and Critic Feedback.
+The app has separate **Research Assistant** and **PDF Chat** pages in the navigation menu. On either page, enter your Groq API key in the password field. On the research page, enter a topic and click **Start Research**; results appear in four tabs. On the PDF page, upload PDFs and click **Process PDFs** to start a chat. Questions and answers are retained for each session ID and uploaded PDF set while the Streamlit session remains active.
 
 **Command line**
 
@@ -157,10 +178,13 @@ Check current model limits in the [Groq Console](https://console.groq.com/settin
 By default no output cap is set. If you hit token-limit errors, you can pass `max_tokens` to `make_llm` for any step in `agents.py`:
 
 ```python
-search_llm = make_llm("search")                      # no cap (default)
-reader_llm = make_llm("reader", max_tokens=1500)     # cap the Reader's output
-writer_llm = make_llm("writer", max_tokens=2000)     # cap the Writer's output
-critic_llm = make_llm("critic", max_tokens=1000)     # cap the Critic's output
+from getpass import getpass
+
+api_key = getpass("Enter your Groq API key: ")
+search_llm = make_llm("search", api_key)                       # no cap (default)
+reader_llm = make_llm("reader", api_key, max_tokens=1500)     # cap the Reader's output
+writer_llm = make_llm("writer", api_key, max_tokens=2000)     # cap the Writer's output
+critic_llm = make_llm("critic", api_key, max_tokens=1000)     # cap the Critic's output
 ```
 
 `max_tokens` limits how long the model's **response** can be, not how much input it receives. A lower cap keeps generated responses shorter. To reduce the **input** size, lower the character slices in `pipeline.py` (`[:6000]` and `[:5000]`) or the page limit in `tools.py`.

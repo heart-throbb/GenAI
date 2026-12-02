@@ -1,4 +1,9 @@
-from agents import build_reader_agent, build_search_agent, writer_chain, critic_chain
+from agents import (
+    build_critic_chain,
+    build_reader_agent,
+    build_search_agent,
+    build_writer_chain,
+)
 import re
 import time
 
@@ -17,7 +22,10 @@ def invoke_with_retry(runnable, inputs, retries=3, wait=25):
             raise
 
 
-def run_research_pipeline(topic: str, progress_callback=None) -> dict:
+def run_research_pipeline(topic: str, api_key: str, progress_callback=None) -> dict:
+    if not api_key.strip():
+        raise ValueError("A Groq API key is required to run the research pipeline.")
+
     state = {}
 
     def update_progress(step, message):
@@ -47,7 +55,7 @@ def run_research_pipeline(topic: str, progress_callback=None) -> dict:
         # SEARCH AGENT
         update_progress(1, "Search Agent is searching and scraping sources...")
 
-        search_agent = build_search_agent()
+        search_agent = build_search_agent(api_key)
 
         search_result = invoke_with_retry(
             search_agent,
@@ -141,7 +149,7 @@ def run_research_pipeline(topic: str, progress_callback=None) -> dict:
             {source["content"]}
             """ for index, source in enumerate(scraped_sources, start=1))
 
-        reader_agent = build_reader_agent()
+        reader_agent = build_reader_agent(api_key)
 
         reader_result = invoke_with_retry(
             reader_agent,
@@ -188,6 +196,7 @@ def run_research_pipeline(topic: str, progress_callback=None) -> dict:
         {state["scraped_content"][:6000]}
         """
 
+        writer_chain = build_writer_chain(api_key)
         state["report"] = invoke_with_retry(
             writer_chain, {"topic": topic, "research": research_combined}
         )
@@ -199,6 +208,7 @@ def run_research_pipeline(topic: str, progress_callback=None) -> dict:
 
         critic_research = state["scraped_content"][:5000]
 
+        critic_chain = build_critic_chain(api_key)
         state["feedback"] = invoke_with_retry(
             critic_chain, {"report": state["report"], "research": critic_research}
         )
@@ -213,9 +223,12 @@ def run_research_pipeline(topic: str, progress_callback=None) -> dict:
 
 
 if __name__ == "__main__":
-    topic = input("\nEnter a research topic: ")
+    import getpass
 
-    result = run_research_pipeline(topic)
+    topic = input("\nEnter a research topic: ")
+    api_key = getpass.getpass("Enter your Groq API key: ")
+
+    result = run_research_pipeline(topic, api_key)
 
     print("\nFINAL REPORT:\n")
     print(result["report"])

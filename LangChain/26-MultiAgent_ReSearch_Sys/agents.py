@@ -3,9 +3,6 @@ from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from tools import web_search, scrape_url, scrape_urls
-from dotenv import load_dotenv
-
-load_dotenv()
 
 MODELS = {
     "search": "openai/gpt-oss-120b",
@@ -15,20 +12,19 @@ MODELS = {
 }
 
 
-def make_llm(role, max_tokens=None):
-    return ChatGroq(model_name=MODELS[role], temperature=0, max_tokens=max_tokens)
-
-
-search_llm = make_llm("search")
-reader_llm = make_llm("reader")
-writer_llm = make_llm("writer")
-critic_llm = make_llm("critic")
+def make_llm(role, api_key, max_tokens=None):
+    return ChatGroq(
+        groq_api_key=api_key,
+        model_name=MODELS[role],
+        temperature=0,
+        max_tokens=max_tokens,
+    )
 
 
 # 1st agent
-def build_search_agent():
+def build_search_agent(api_key):
     return create_agent(
-        model=search_llm,
+        model=make_llm("search", api_key),
         tools=[web_search, scrape_url, scrape_urls],
         system_prompt="""
         You are an expert research assistant.
@@ -62,9 +58,9 @@ def build_search_agent():
 
 
 # 2nd agent
-def build_reader_agent():
+def build_reader_agent(api_key):
     return create_agent(
-        model=reader_llm,
+        model=make_llm("reader", api_key),
         tools=[],
         system_prompt="""
         You are an expert academic research analyst.
@@ -140,7 +136,8 @@ writer_prompt = ChatPromptTemplate.from_messages(
     ]
 )
 
-writer_chain = writer_prompt | writer_llm | StrOutputParser()
+def build_writer_chain(api_key):
+    return writer_prompt | make_llm("writer", api_key) | StrOutputParser()
 
 
 # critic chain
@@ -200,4 +197,5 @@ critic_prompt = ChatPromptTemplate.from_messages(
     ]
 )
 
-critic_chain = critic_prompt | critic_llm | StrOutputParser()
+def build_critic_chain(api_key):
+    return critic_prompt | make_llm("critic", api_key) | StrOutputParser()
