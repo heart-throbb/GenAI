@@ -54,9 +54,7 @@ def run_research_pipeline(topic: str, api_key: str, progress_callback=None) -> d
     try:
         # SEARCH AGENT
         update_progress(1, "Search Agent is searching and scraping sources...")
-
         search_agent = build_search_agent(api_key)
-
         search_result = invoke_with_retry(
             search_agent,
             {
@@ -88,20 +86,16 @@ def run_research_pipeline(topic: str, api_key: str, progress_callback=None) -> d
         for message in messages:
             tool_name = getattr(message, "name", None)
             content = get_text(message.content)
-
             if tool_name == "web_search":
                 search_outputs.append(content)
-
             elif tool_name in ("scrape_url", "scrape_urls"):
                 scraped_outputs.append(content)
 
         state["search_results"] = "\n\n".join(search_outputs)
-
         update_progress(1, "Search completed successfully!")
 
         # EXTRACT SCRAPED SOURCES
         update_progress(2, "Collecting scraped research sources...")
-
         if not scraped_outputs:
             raise ValueError(
                 "Search Agent did not invoke a scraping tool. "
@@ -109,23 +103,17 @@ def run_research_pipeline(topic: str, api_key: str, progress_callback=None) -> d
             )
 
         scraped_sources = []
-
         for output in scraped_outputs:
             # scrape_urls separates individual sources using this delimiter
             source_blocks = output.split("\n\n--------------------\n\n")
-
             for source_content in source_blocks:
                 urls = extract_urls(source_content)
-
                 if not urls:
                     continue
-
                 url = urls[0]
-
                 # Avoid duplicate scraped sources
                 if any(source["url"] == url for source in scraped_sources):
                     continue
-
                 scraped_sources.append({"url": url, "content": source_content})
 
         if not scraped_sources:
@@ -148,9 +136,7 @@ def run_research_pipeline(topic: str, api_key: str, progress_callback=None) -> d
             Extracted Content:
             {source["content"]}
             """ for index, source in enumerate(scraped_sources, start=1))
-
         reader_agent = build_reader_agent(api_key)
-
         reader_result = invoke_with_retry(
             reader_agent,
             {
@@ -182,39 +168,30 @@ def run_research_pipeline(topic: str, api_key: str, progress_callback=None) -> d
         )
 
         state["scraped_content"] = get_text(reader_result["messages"][-1].content)
-
         update_progress(2, "Research analysis completed!")
 
         # WRITER CHAIN
         update_progress(3, "Writer is generating the report...")
-
         research_combined = f"""
         SEARCH RESULTS:
         {state["search_results"][:2000]}
-
         READER ANALYSIS:
         {state["scraped_content"][:6000]}
         """
-
         writer_chain = build_writer_chain(api_key)
         state["report"] = invoke_with_retry(
             writer_chain, {"topic": topic, "research": research_combined}
         )
-
         update_progress(3, "Research report generated!")
 
         # CRITIC CHAIN
         update_progress(4, "Critic is evaluating the report...")
-
         critic_research = state["scraped_content"][:5000]
-
         critic_chain = build_critic_chain(api_key)
         state["feedback"] = invoke_with_retry(
             critic_chain, {"report": state["report"], "research": critic_research}
         )
-
         update_progress(4, "Report review completed!")
-
         return state
 
     except Exception as e:
@@ -227,11 +204,9 @@ if __name__ == "__main__":
 
     topic = input("\nEnter a research topic: ")
     api_key = getpass.getpass("Enter your Groq API key: ")
-
     result = run_research_pipeline(topic, api_key)
 
     print("\nFINAL REPORT:\n")
     print(result["report"])
-
     print("\nCRITIC FEEDBACK:\n")
     print(result["feedback"])
