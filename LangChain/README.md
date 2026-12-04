@@ -33,6 +33,41 @@ This folder is organized as a numbered learning path, from loading and preparing
 | 23  | [CrewAI multi-agent workflows](./23-CrewAI_MultiAgents/)                            | Organizing multi-agent work with agents, tasks, and tools.                 |
 | 24  | [Hybrid search](./24-Hybrid_Search/)                                                | Experimenting with combined keyword and vector retrieval.                  |
 | 25  | [Graph databases](./25-GraphDB/)                                                    | Working with Neo4j, graph retrieval, and GraphRAG concepts.                |
+| 26  | [Multi-agent research system](./26-MultiAgent_ReSearch_Sys/)                        | Building a Streamlit research assistant with web search, PDF RAG, and critic workflows. |
+
+## Files by directory
+
+The source folders are independent learning examples. Run notebooks or scripts from the directory that contains them; nested configuration and data files are included below.
+
+| Directory | Files |
+| --- | --- |
+| [`LangChain/`](./) | [`README.md`](./README.md), [`requirements.txt`](./requirements.txt) |
+| [`1-DataIngestion/`](./1-DataIngestion/) | `1-DataIngestion.ipynb`, `attention.pdf`, `records.xml`, `speech.txt` |
+| [`2-DataTransformer/`](./2-DataTransformer/) | `1-RecursveTextSplitter.ipynb`, `2-CharacterTextSplitter.ipynb`, `3-HTMLtextsplitter.ipynb`, `4-RecursiveJsonSplitter.ipynb`, `attention.pdf`, `speech.txt` |
+| [`3-Embeddings/`](./3-Embeddings/) | `1-OllamaEmbedding.ipynb`, `2-Huggingface.Embedding.ipynb`, `3-OpenAIEmbedding.ipynb`, `speech.txt` |
+| [`4-VectorDB's/`](./4-VectorDB%27s/) | `1-Faiss.ipynb`, `2-Chroma.ipynb`, `faiss_index/index.faiss`, `faiss_index/index.pkl`, `chroma_db/chroma.sqlite3`, `chroma_db/f08d6c63-045a-462a-935c-e1b3b30cf253/data_level0.bin`, `chroma_db/f08d6c63-045a-462a-935c-e1b3b30cf253/header.bin`, `chroma_db/f08d6c63-045a-462a-935c-e1b3b30cf253/length.bin`, `chroma_db/f08d6c63-045a-462a-935c-e1b3b30cf253/link_lists.bin`, `speech.txt` |
+| [`5-Runnables/`](./5-Runnables/) | `1-Sequence.py`, `2-Parallel.py`, `3-PassThrough.py` |
+| [`6-OpenAI--LangChain/`](./6-OpenAI--LangChain/) | `1-GettingStarted.ipynb`, `2-Simpleapp.ipynb` |
+| [`7-Ollama--LangChain/`](./7-Ollama--LangChain/) | `app.py` |
+| [`8-Groq--SimpleLLM--LCEL/`](./8-Groq--SimpleLLM--LCEL/) | `1-LCEL.ipynb`, `2-Groq_Translation_Langserve.py.py` |
+| [`9-Chatbot_with_Conv._History/`](./9-Chatbot_with_Conv._History/) | `1-SimpleWithConvHistory.ipynb`, `2-Prompt_Templ+ConvWithHIstory.ipynb`, `3-ConvWithContextWindow.ipynb` |
+| [`10-Chat_with_Retrievers/`](./10-Chat_with_Retrievers/) | `1-Chat_with_Retriever.ipynb` |
+| [`11-Conv_Q&A_Chatbot+History/`](./11-Conv_Q%26A_Chatbot%2BHistory/) | `1-ConvQA.ipynb` |
+| [`12-Chatbots/`](./12-Chatbots/) | `1-OpenAI--Chatbot.py`, `2-Ollama--Chatbot.py` |
+| [`13-Groq/`](./13-Groq/) | `1-main.py`, `2-app_huggingfaceembedding.py`, `research_papers/Attention.pdf`, `research_papers/LLM.pdf` |
+| [`14-RAG_Pdf_Conv_Q&A_History/`](./14-RAG_Pdf_Conv_Q%26A_History/) | `1-app.py`, `temp.pdf` |
+| [`15-SearchEngine -- Tools&Agents/`](./15-SearchEngine%20--%20Tools%26Agents/) | `1-Tools_Agents.ipynb`, `2-app.py` |
+| [`16-Chat_SQL/`](./16-Chat_SQL/) | `app.py`, `sqlite.py`, `student.db` |
+| [`17-Text_Summarization/`](./17-Text_Summarization/) | `1-Text_Summarization.ipynb`, `2-StuffDocumentChain_Text_Summarization.ipynb`, `3-MapReduce_Text_Summarization.ipynb`, `4-Refine_Chain_Summarization.ipynb`, `I Have a Dream by Martin Luther King Jr.pdf` |
+| [`18-YT_Vid_&_WebSite_Content_Summarization/`](./18-YT_Vid_%26_WebSite_Content_Summarization/) | `app.py` |
+| [`19-Maths_Prob_Solver/`](./19-Maths_Prob_Solver/) | `app.py`, `.streamlit/config.toml` |
+| [`20-HuggingFace-With+Langchain/`](./20-HuggingFace-With%2BLangchain/) | `app.py`, `experiemnts.ipynb` |
+| [`21-CodeAssistant+CodeLama/`](./21-CodeAssistant%2BCodeLama/) | `app.py`, `modelfile`, `requirements.txt` |
+| [`22-NvidiaNIM/`](./22-NvidiaNIM/) | `1-nvidia_nim_llama3_streaming.py`, `2-app.py`, `requirements.txt`, `us_census/acsbr-015.pdf`, `us_census/acsbr-016.pdf`, `us_census/acsbr-017.pdf`, `us_census/p70-178.pdf` |
+| [`23-CrewAI_MultiAgents/`](./23-CrewAI_MultiAgents/) | `agents.py`, `crew.py`, `tasks.py`, `tools.py` |
+| [`24-Hybrid_Search/`](./24-Hybrid_Search/) | `bm25_values.json`, `experiments.ipynb` |
+| [`25-GraphDB/`](./25-GraphDB/) | `1_Neo4j_Movie_Graph_Setup.ipynb`, `2-GraphDB+LangChain.ipynb`, `3-Graphrag_Fewshot_Cypher_Prompting.ipynb` |
+| [`26-MultiAgent_ReSearch_Sys/`](./26-MultiAgent_ReSearch_Sys/) | [`README.md`](./26-MultiAgent_ReSearch_Sys/README.md), `app.py`, `agents.py`, `tools.py`, `pipeline.py`, `research_page.py`, `pdf_chat_page.py`, `pdf_rag.py`, `summarizer_page.py`, `.streamlit/config.toml` |
 
 ## Suggested learning path
 
