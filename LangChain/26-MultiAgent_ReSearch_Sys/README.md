@@ -1,234 +1,303 @@
-# 🔬 AI Research Assistant
+# AI Research Suite
 
-A multi-agent research assistant built with LangChain, Groq, and Tavily. Enter a topic to search the web, scrape relevant sources, generate a structured report, and have a critic review the result.
+AI Research Suite is a multi-page Streamlit application that combines web research agents, retrieval-augmented generation over PDFs, and long-content summarization. It is built with LangChain and Groq, with Tavily used for web search.
 
-The project is designed to work with Groq and Tavily free-tier accounts where available. It also supports conversational Q&A over uploaded PDFs. Provider access, model availability, and usage limits can change.
+The application provides three workflows:
 
-## How it works
+1. **Research Assistant** - searches the web, scrapes sources, analyzes evidence, writes a report, and performs a factual critique.
+2. **PDF Chat** - indexes uploaded PDF documents and answers questions through conversational retrieval.
+3. **URL and YouTube Summarizer** - extracts content from websites or YouTube transcripts and creates a map-reduce summary.
 
+## Application pages
+
+### Research Assistant
+
+The research page accepts a topic and runs a four-stage pipeline:
+
+1. **Search Agent**
+   - Uses a LangChain agent and the configured Groq model.
+   - Runs up to two Tavily searches.
+   - Selects relevant URLs and scrapes up to five unique sources.
+   - Preferentially targets academic, institutional, government, and reputable publication sources.
+2. **Reader Agent**
+   - Receives the extracted content without any scraping tools.
+   - Separates findings by source.
+   - Extracts titles, findings, statistics, evidence, limitations, and original URLs.
+   - Produces concise structured notes, with a prompt limit of approximately 450 words.
+3. **Writer Chain**
+   - Combines search context with the Reader Agent's analysis.
+   - Generates an evidence-based report with an introduction, key findings, analysis, limitations, conclusion, and sources.
+   - Uses a prompt limit of approximately 600 words.
+4. **Critic Chain**
+   - Evaluates the report against the Reader Agent's research.
+   - Scores factual quality out of 10.
+   - Reports strengths, areas to improve, critical factual issues, and a one-line verdict.
+
+The UI displays live progress for all four stages. Results are organized into tabs for:
+
+- The downloadable final report
+- Raw search-agent output
+- Scraped source content and original URLs
+- Reader Agent analysis
+- Critic feedback
+
+The pipeline state includes search results, scraped source records, URLs, reader analysis, the generated report, and critic feedback.
+
+### PDF Chat
+
+The PDF workspace supports one or more uploaded PDF files and separate named chat sessions.
+
+Implemented behavior includes:
+
+- PDF file upload and basic file-size display
+- Named sessions that isolate chat history
+- A SHA-256 fingerprint of the session name, filenames, and PDF bytes
+- Separate cached RAG chains for each session/document set
+- PDF text loading with `PyPDFLoader`
+- Chunking with a 1,500-character size and 200-character overlap
+- Local embeddings from `all-MiniLM-L6-v2`
+- In-memory Chroma vector storage
+- History-aware standalone-question rewriting
+- Context-only answer generation
+- Chat history retained during the Streamlit session
+- Retrieved document snippets and metadata in an expandable source panel
+- A clear-chat action that resets the active session history
+
+The PDF model is `openai/gpt-oss-120b`, with temperature set to `0`. Answers are constrained to retrieved PDF context and are expected to remain concise and under three sentences. If the answer is not in the uploaded documents, the prompt instructs the model to say that it does not know.
+
+PDF page numbers displayed by the UI are converted from zero-based metadata to user-facing page numbers.
+
+### URL and YouTube Summarizer
+
+The summarizer page validates and processes public website or YouTube URLs.
+
+Implemented behavior includes:
+
+- Valid URL validation through `validators`
+- Automatic YouTube detection for `youtube.com` and `youtu.be`
+- English and Urdu transcript preference for YouTube videos
+- Website extraction through `UnstructuredURLLoader`
+- A custom browser user-agent and SSL verification for website loading
+- Recursive text splitting with 3,000-character chunks and 200-character overlap
+- A LangChain map-reduce summarization chain
+- Map prompts that extract ideas, facts, arguments, statistics, and examples
+- A combine prompt that produces a coherent summary under approximately 300 words
+- Chunk count, extracted character count, source type, and generation time
+- A downloadable Markdown summary
+
+YouTube summarization depends on transcript availability. A video without accessible or enabled captions cannot be processed.
+
+## LangChain architecture
+
+### Research pipeline
+
+```text
+Research topic
+      |
+      v
+Search Agent -> Tavily search -> URL scraping
+      |
+      v
+Reader Agent -> structured research evidence
+      |
+      v
+Writer Chain -> final report
+      |
+      v
+Critic Chain -> score and factual review
 ```
-Topic ──► Search Agent ──► Reader Agent ──► Writer Chain ──► Critic Chain
-          (Tavily +        (extracts        (structured      (scores report,
-          web scraping)    findings)        report)          flags issues)
-```
 
-| Step | Component    | What it does                                                                             | Model                 |
-| ---- | ------------ | ---------------------------------------------------------------------------------------- | --------------------- |
-| 1    | Search Agent | Runs up to 2 web searches, then scrapes up to 4 selected URLs                            | `openai/gpt-oss-120b` |
-| 2    | Reader Agent | Extracts titles, findings, statistics, and limitations while preserving source URLs      | `openai/gpt-oss-20b`  |
-| 3    | Writer Chain | Writes a structured report with findings, analysis, limitations, conclusion, and sources | `qwen/qwen3.8-27b`    |
-| 4    | Critic Chain | Scores the report out of 10 and lists strengths, improvements, and factual issues        | `openai/gpt-oss-120b` |
+The configured role-specific Groq models are:
 
-The model IDs are configured by role in `agents.py`. The Search Agent and Critic Chain currently share a model, so those stages also share that model's provider limits.
+| Role | Model |
+| --- | --- |
+| Search Agent | `openai/gpt-oss-120b` |
+| Reader Agent | `openai/gpt-oss-20b` |
+| Writer Chain | `qwen/qwen3.8-27b` |
+| Critic Chain | `openai/gpt-oss-120b` |
+
+The writer and critic are LangChain prompt-and-parser chains. The search and reader stages are tool-capable agents, although the reader is intentionally created without tools.
+
+### Retry and rate-limit handling
+
+The research pipeline retries runnable invocations up to three times. A Groq `429` response triggers a 25-second wait before another attempt. Other errors are raised immediately.
+
+The UI renders the pipeline as:
+
+- Waiting
+- In progress
+- Completed
+- Failed
+
+The progress callback updates the Streamlit status and progress bar.
+
+### Web tools
+
+The search tools support:
+
+- `web_search(query)` - returns titles, URLs, and 300-character snippets
+- `scrape_url(url)` - scrapes one webpage
+- `scrape_urls(urls)` - deduplicates URLs, limits processing to five, and scrapes concurrently
+
+Scraping:
+
+- Uses a 10-second request timeout
+- Sends a browser user-agent
+- Removes scripts, styles, navigation, footers, headers, sidebars, and other non-content elements
+- Limits extracted text to 1,500 characters per URL
+- Returns a title, original URL, and extracted content
+- Converts individual URL failures into readable error strings instead of stopping the whole batch
 
 ## Project structure
 
-```
-.
-├── app.py        # Streamlit interface
-├── research_page.py  # Web research page
-├── pdf_chat_page.py  # PDF chat page
-├── pipeline.py   # Orchestrates the four steps, retry logic, context trimming
-├── agents.py     # Model config, agents, writer and critic chains
-├── tools.py      # Tavily search and web scraping tools
-├── pdf_rag.py    # PDF ingestion, retrieval, and chat history
-└── .env          # Local API keys (not committed)
+```text
+26-MultiAgent_ReSearch_Sys/
+├── app.py                 # Streamlit application, theme, sidebar, and navigation
+├── research_page.py       # Research configuration, progress UI, and results dashboard
+├── pipeline.py            # Four-stage research pipeline and retry logic
+├── agents.py              # Groq models, search/reader agents, writer/critic chains
+├── tools.py               # Tavily search and concurrent webpage scraping
+├── pdf_chat_page.py       # PDF Chat page entry point
+├── pdf_rag.py             # PDF loading, embeddings, vector index, history, and chat UI
+├── summarizer_page.py     # Website/YouTube loading and map-reduce summarization
+└── .streamlit/
+    └── config.toml        # Dark Streamlit theme
 ```
 
-## Setup
+## Requirements
 
-### 1. Clone the repository
+The project depends on these integrations and libraries:
+
+- `streamlit`
+- `langchain`
+- `langchain-core`
+- `langchain-classic`
+- `langchain-community`
+- `langchain-groq`
+- `langchain-huggingface`
+- `langchain-chroma`
+- `langchain-text-splitters`
+- `langchain-tavily`
+- `sentence-transformers`
+- `beautifulsoup4`
+- `python-dotenv`
+- `requests`
+- `rich`
+- `pypdf`
+- `validators`
+- `youtube-transcript-api`
+
+From the repository root, create a virtual environment and install the required packages:
+
+### uv
 
 ```bash
-git clone https://github.com/heart-throbb/GenAI.git
-cd GenAI/LangChain/26-MultiAgent_ReSearch_Sys
-```
-
-If you already cloned the repository, change into `LangChain/26-MultiAgent_ReSearch_Sys` from its root directory.
-
-### 2. Create an environment and install the libraries
-
-The project uses the following third-party Python libraries:
-
-- `beautifulsoup4` — extracts readable text from webpages.
-- `langchain-classic` — conversational retrieval chains.
-- `langchain-chroma` — vector storage for PDF chunks.
-- `langchain-community` and `pypdf` — PDF loading and chat history.
-- `langchain-huggingface` and `sentence-transformers` — local PDF embeddings.
-- `langchain-text-splitters` — PDF text chunking.
-- `langchain` and `langchain-core` — agent, tool, prompt, and chain components.
-- `langchain-groq` — Groq chat-model integration.
-- `langchain-tavily` — Tavily web-search integration.
-- `python-dotenv` — loads API keys from a local `.env` file.
-- `requests` — fetches webpage content.
-- `rich` — formats terminal output.
-- `streamlit>=1.36` — navigation between the two pages.
-
-[`uv`](https://docs.astral.sh/uv/) is recommended: it is a fast Python package manager and typically installs and resolves packages faster than `pip`.
-
-```bash
-uv venv
-```
-
-Activate the virtual environment:
-
-```bash
-# macOS / Linux
+uv venv .venv
 source .venv/bin/activate
+uv pip install -r LangChain/requirements.txt
 ```
 
-```powershell
-# Windows PowerShell
-.venv\Scripts\Activate.ps1
-```
-
-Install the libraries with `uv`:
-
-```bash
-uv pip install \
-  beautifulsoup4 \
-  langchain \
-  langchain-core \
-  langchain-classic \
-  langchain-chroma \
-  langchain-groq \
-  langchain-huggingface \
-  langchain-tavily \
-  langchain-text-splitters \
-  langchain-community \
-  pypdf \
-  sentence-transformers \
-  python-dotenv \
-  requests \
-  rich \
-  "streamlit>=1.36"
-```
-
-You can also use Python's built-in `venv` with `pip`:
+### pip
 
 ```bash
 python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r LangChain/requirements.txt
 ```
 
-Activate the environment using the platform-specific command above, then install the same libraries:
+On Windows PowerShell, activate the environment with:
 
-```bash
-python -m pip install \
-  beautifulsoup4 \
-  langchain \
-  langchain-core \
-  langchain-classic \
-  langchain-chroma \
-  langchain-groq \
-  langchain-huggingface \
-  langchain-tavily \
-  langchain-text-splitters \
-  langchain-community \
-  pypdf \
-  sentence-transformers \
-  python-dotenv \
-  requests \
-  rich \
-  "streamlit>=1.36"
+```powershell
+.venv\Scripts\Activate.ps1
 ```
 
-### 3. Add your API keys
+## API keys
 
-Create a `.env` file in the project root for Tavily:
+Create a `.env` file inside `26-MultiAgent_ReSearch_Sys/`:
 
 ```dotenv
-TAVILY_API_KEY=your_tavily_key
+TAVILY_API_KEY=your_tavily_api_key
 ```
 
-Enter your Groq API key directly in the Research Assistant or PDF Chat page when using the app. The command-line research pipeline prompts for the key without displaying it. Get credentials from the [Groq Console](https://console.groq.com) and [Tavily](https://tavily.com). Keep `.env` private; do not commit real credentials.
+Get a Groq API key from the Groq Console. Enter it in the Streamlit sidebar; it is stored in Streamlit session state and is not written to a file.
 
-## Usage
+The Groq key is required by:
 
-**Web app**
+- The research pipeline
+- PDF Chat
+- URL and YouTube summarization
+
+The Tavily key is required only by web search.
+
+Never commit real API keys or provider credentials.
+
+## Running the application
+
+From the repository root:
 
 ```bash
+streamlit run LangChain/26-MultiAgent_ReSearch_Sys/app.py
+```
+
+Or enter the project directory:
+
+```bash
+cd LangChain/26-MultiAgent_ReSearch_Sys
 streamlit run app.py
 ```
 
-The app has separate **Research Assistant** and **PDF Chat** pages in the navigation menu. On either page, enter your Groq API key in the password field. On the research page, enter a topic and click **Start Research**; results appear in four tabs. On the PDF page, upload PDFs and click **Process PDFs** to start a chat. Questions and answers are retained for each session ID and uploaded PDF set while the Streamlit session remains active.
+The application opens on the **Research Assistant** page. The sidebar provides page navigation and shared Groq API-key configuration.
 
-**Command line**
+### Command-line research
+
+The research pipeline can also run without Streamlit:
 
 ```bash
 python pipeline.py
 ```
 
-## Changing models
+The script prompts for a topic and Groq API key, then prints the final report and critic feedback.
 
-All models are set in one place, the `MODELS` dictionary in `agents.py`:
+## Session and state behavior
 
-```python
-MODELS = {
-    "search": "openai/gpt-oss-120b",
-    "reader": "openai/gpt-oss-20b",
-    "writer": "qwen/qwen3.8-27b",
-    "critic": "openai/gpt-oss-120b",
-}
-```
+- The Groq key is shared across pages through `st.session_state.groq_api_key`.
+- Research results and the selected topic remain in session state until cleared.
+- PDF chat history is keyed by session name and the uploaded PDF fingerprint.
+- PDF RAG chains are cached as Streamlit session resources.
+- PDF embeddings are cached with `@st.cache_resource`.
+- Summarizer results remain in session state until replaced or the session ends.
+- Uploaded PDFs are processed in temporary files and are not permanently written to disk by the RAG loader.
 
-Check current model limits in the [Groq Console](https://console.groq.com/settings/limits).
+## UI and theme
 
-## Limiting output size (optional)
+The application uses:
 
-By default no output cap is set. If you hit token-limit errors, you can pass `max_tokens` to `make_llm` for any step in `agents.py`:
+- A dark theme with indigo and cyan accents
+- Wide Streamlit layout
+- Expanded sidebar navigation
+- Custom cards, buttons, tabs, alerts, and chat styling
+- Streamlit status, progress, metric, expander, and download components
 
-```python
-from getpass import getpass
-
-api_key = getpass("Enter your Groq API key: ")
-search_llm = make_llm("search", api_key)                       # no cap (default)
-reader_llm = make_llm("reader", api_key, max_tokens=1500)     # cap the Reader's output
-writer_llm = make_llm("writer", api_key, max_tokens=2000)     # cap the Writer's output
-critic_llm = make_llm("critic", api_key, max_tokens=1000)     # cap the Critic's output
-```
-
-`max_tokens` limits how long the model's **response** can be, not how much input it receives. A lower cap keeps generated responses shorter. To reduce the **input** size, lower the character slices in `pipeline.py` (`[:6000]` and `[:5000]`) or the page limit in `tools.py`.
-
-Suggested starting values:
-
-| Step   | `max_tokens` | Note                                                           |
-| ------ | ------------ | -------------------------------------------------------------- |
-| Search | leave unset  | Output is mostly short tool calls, and a cap could cut one off |
-| Reader | 1500         | Notes are limited to about 450 words                           |
-| Writer | 2000         | A 600-word report needs about 900 tokens, the rest is headroom |
-| Critic | 1000         | Feedback is short                                              |
-
-`gpt-oss` models spend part of this budget on hidden reasoning. If a step returns an empty or cut-off answer, raise its cap by 500.
-
-## Managing provider limits
-
-- **Model selection:** each pipeline role can be configured independently, although Search and Critic currently share a model and its provider limits.
-- **Trimmed context:** scraped pages are capped at 1,500 characters each, search snippets at 300, and the Writer and Critic only receive capped portions of the Reader's notes.
-- **Shorter outputs:** the Reader is limited to about 450 words and the Writer to about 600 words.
-- **Retry on 429:** `invoke_with_retry` in `pipeline.py` waits and retries when Groq reports a per-minute rate limit.
-- Avoid starting a second research run within a minute of the first.
-
-## Troubleshooting
-
-| Problem                                         | Cause and fix                                                                                                                                                          |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Error code: 413`                               | The request payload is too large; this is not a rate-limit response. Reduce the character caps in `pipeline.py` (the `[:6000]` and `[:5000]` slices) or in `tools.py`. |
-| `Error code: 429`                               | Per-minute limit reached. The pipeline retries automatically. If it keeps failing, wait a minute, or move that step to another model in `MODELS`.                      |
-| Report or feedback is empty or cut off          | `gpt-oss` models spend part of their output budget on hidden reasoning. Try a different model for that step.                                                           |
-| `<think>...</think>` text appears in the report | Qwen is returning its reasoning. Strip that block from the output, or switch the Writer to `openai/gpt-oss-20b`.                                                       |
-| "Search Agent did not invoke a scraping tool"   | The agent finished without scraping. Run again, or check the Search Agent prompt in `agents.py`.                                                                       |
+The theme values are configured in `.streamlit/config.toml`.
 
 ## Limitations
 
-- Scraping uses plain HTTP requests, so JavaScript-heavy or paywalled pages may return little or no text.
-- Only the first 1,500 characters of each page are used, so reports reflect page openings (abstracts, summaries), not full papers.
-- The critic checks the report against the Reader's notes, not the original pages, so errors made by the Reader are not caught.
-- Free-tier rate limits can slow runs or cause occasional failures.
+- Scraped webpages are limited to 1,500 characters, so research is based on page openings and may miss later sections.
+- Plain HTTP scraping cannot reliably process JavaScript-heavy or paywalled content.
+- The critic evaluates the report against Reader Agent notes, not original webpages.
+- Search, reader, writer, and critic prompts target concise output and can omit information.
+- Search and critic stages share the `openai/gpt-oss-120b` model and therefore its provider limits.
+- HTTP 429 retries use fixed three-attempt and 25-second settings.
+- PDF vector stores are in-memory and are not persisted across sessions or application restarts.
+- PDF answers depend on OCR-quality text extraction and may fail for scanned documents without embedded text.
+- YouTube summarization requires accessible English or Urdu transcripts.
+- Website summarization quality depends on extraction support from `UnstructuredURLLoader`.
+- Provider model availability and account limits can change without application updates.
 
 ## Tech stack
 
-Python, Streamlit, LangChain, Groq, Tavily, BeautifulSoup
+Python, Streamlit, LangChain, Groq, Tavily, Hugging Face embeddings, Chroma, PyPDF, BeautifulSoup, YouTube transcripts, and Unstructured.
 
-## Repository Owner
+## Repository owner
 
 `heart-throbb`
