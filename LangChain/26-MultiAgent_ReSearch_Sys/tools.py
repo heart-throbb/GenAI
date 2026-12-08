@@ -26,7 +26,7 @@ def web_search(query: str) -> str:
     return "\n----\n".join(out)
 
 
-def scrape_single_url(url: str) -> str:
+def scrape_single_url(url: str, max_chars: int = 1500) -> str:
     """Scrape an individual webpage."""
     try:
         resp = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
@@ -38,7 +38,7 @@ def scrape_single_url(url: str) -> str:
             tag.decompose()
         title = soup.title.get_text(strip=True) if soup.title else "Unknown title"
         content = soup.get_text(separator=" ", strip=True)
-        return f"Title: {title}\n" f"URL: {url}\n" f"Content: {content[:1500]}"
+        return f"Title: {title}\n" f"URL: {url}\n" f"Content: {content[:max_chars]}"
     except Exception as e:
         return f"Could not scrape URL {url}: {str(e)}"
 

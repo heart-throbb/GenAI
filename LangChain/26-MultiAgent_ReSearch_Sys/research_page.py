@@ -9,7 +9,8 @@ st.markdown(
         <p>
             Conduct intelligent research using autonomous AI agents.
             Discover reliable sources, extract evidence, generate
-            reports, and evaluate research quality.
+            reports, verify factual claims against original sources,
+            and evaluate research quality.
         </p>
     </div>
     """,
@@ -62,7 +63,8 @@ if run_button:
         1: "🔎 Search Agent",
         2: "📖 Reader Agent",
         3: "✍️ Writer Chain",
-        4: "🧐 Critic Chain",
+        4: "🛡️ Source Verification Agent",
+        5: "🧐 Critic Chain",
     }
     progress_bar = st.progress(0)
     status = st.status(
@@ -124,14 +126,15 @@ if st.session_state.research_result:
     with col2:
         st.metric("Search URLs", len(urls))
     with col3:
-        st.metric("Research Agents", 4)
+        st.metric("Research Stages", 5)
 
     # TABS
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
         [
             "📝 Final Report",
             "🔎 Search Results",
             "📚 Research Sources",
+            "🛡️ Verification",
             "🧐 Critic Feedback",
         ]
     )
@@ -186,8 +189,104 @@ if st.session_state.research_result:
             )
         )
 
-    # CRITIC FEEDBACK
+    # SOURCE VERIFICATION
     with tab4:
+        st.subheader("🛡️ Source Verification & Fact-Checking")
+        verification = result.get("verification", {})
+        claims = verification.get("claims", [])
+
+        summary = verification.get("overall_summary", "")
+        if summary:
+            st.info(summary)
+
+        if verification.get("parse_error"):
+            st.warning(
+                "The verifier response could not be parsed into claim-level results. "
+                "The original response is available below."
+            )
+            with st.expander("Raw verifier response and diagnostics"):
+                raw_text = result.get("verification_raw", "")
+
+                st.write("**Verifier text output:**")
+                st.code(
+                    raw_text or "(The verifier returned empty text.)", language="text"
+                )
+
+                st.write("**Verifier response diagnostics:**")
+                st.json(result.get("verification_debug", {}))
+
+        if claims:
+            counts = {
+                "supported": 0,
+                "partially_supported": 0,
+                "unsupported": 0,
+                "contradicted": 0,
+                "unable_to_verify": 0,
+            }
+            for claim in claims:
+                status_key = claim.get("status", "unable_to_verify")
+                counts[status_key] = counts.get(status_key, 0) + 1
+
+            metric_cols = st.columns(5)
+            metric_labels = [
+                ("Supported", "supported"),
+                ("Partial", "partially_supported"),
+                ("Unsupported", "unsupported"),
+                ("Contradicted", "contradicted"),
+                ("Unable to verify", "unable_to_verify"),
+            ]
+            for column, (label, key) in zip(metric_cols, metric_labels):
+                column.metric(label, counts.get(key, 0))
+
+            st.caption(
+                "These classifications are model-assisted assessments against the "
+                "retrieved source text, not a guarantee of truth."
+            )
+
+            for index, claim in enumerate(claims, start=1):
+                status_key = claim.get("status", "unable_to_verify")
+                status_label = status_key.replace("_", " ").title()
+                with st.expander(
+                    f"Claim {index}: {claim.get('claim', 'Unspecified claim')} — {status_label}",
+                    expanded=(status_key in ("unsupported", "contradicted")),
+                ):
+                    if status_key == "supported":
+                        st.success(status_label)
+                    elif status_key in ("partially_supported", "unable_to_verify"):
+                        st.warning(status_label)
+                    else:
+                        st.error(status_label)
+
+                    st.write(claim.get("explanation", "No explanation provided."))
+
+                    evidence = claim.get("evidence", [])
+                    if evidence:
+                        st.markdown("**Evidence from original sources**")
+                        for item in evidence:
+                            quote = item.get("quote", "")
+                            source_url = item.get("source_url", "")
+                            if quote:
+                                st.markdown(f"> {quote}")
+                            if source_url:
+                                st.markdown(f"[Open source]({source_url})")
+                    else:
+                        st.caption("No supporting quotation was returned.")
+        else:
+            st.info(
+                "No claim-level verification results are available. "
+                "Check the raw verifier response if parsing failed."
+            )
+
+        refreshed_sources = result.get("verification_sources", [])
+        if refreshed_sources:
+            with st.expander("Source refresh details"):
+                for source in refreshed_sources:
+                    icon = "✅" if source.get("refreshed") else "⚠️"
+                    st.markdown(f"{icon} [{source['url']}]({source['url']})")
+                    st.caption(source.get("refresh_note", ""))
+
+    # CRITIC FEEDBACK
+    with tab5:
         st.subheader("🧐 Critic's Evaluation")
         feedback = result.get("feedback", "")
         feedback_text = (

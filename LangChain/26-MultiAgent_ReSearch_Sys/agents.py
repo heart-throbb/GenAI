@@ -9,6 +9,8 @@ MODELS = {
     "reader": "openai/gpt-oss-20b",
     "writer": "qwen/qwen3.8-27b",
     "critic": "openai/gpt-oss-120b",
+    # Reuse the Reader model to avoid adding another model dependency or provider.
+    "verifier": "openai/gpt-oss-20b",
 }
 
 
@@ -87,13 +89,15 @@ writer_prompt = ChatPromptTemplate.from_messages(
             Your responsibility is to produce detailed,
             evidence-based and professionally structured reports.
             Research Quality Rules:
-            - Use scraped content as primary evidence.
-            - Use search results as supporting context.
-            - Never invent statistics, findings or references.
-            - Every quantitative claim must have a source.
-            - Preserve differences between returns, volatility, abnormal returns and cumulative effects.
-            - Distinguish research findings from interpretation.
-            - Include every cited source in the bibliography.
+            - Use ONLY the supplied scraped source material.
+            - Never use search snippets as evidence.
+            - Never cite a source that was not successfully scraped.
+            - Never invent statistics, findings, titles or references.
+            - Every factual claim must be supported by the supplied sources.
+            - Every quantitative claim must have explicit supporting evidence.
+            - If a statistic is unavailable, explicitly say so.
+            - Preserve differences between research findings and interpretation.
+            - Include only the supplied original URLs in the bibliography.
             - Clearly mention limitations in the available research.
             - Never present unsupported claims as established facts.
             """,
@@ -115,7 +119,7 @@ writer_prompt = ChatPromptTemplate.from_messages(
             5. Conclusion
             6. Sources
                - List all cited sources and their original URLs.
-            Be factual and professional. Keep the report under 600 words.
+            Be factual and professional. Keep the report under 400 words.
             """,
         ),
     ]
@@ -123,7 +127,80 @@ writer_prompt = ChatPromptTemplate.from_messages(
 
 
 def build_writer_chain(api_key):
-    return writer_prompt | make_llm("writer", api_key) | StrOutputParser()
+    writer_llm = make_llm("writer", api_key, max_tokens=800)
+    return writer_prompt | writer_llm | StrOutputParser()
+
+
+# Source verification chain
+verification_prompt = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            """
+            You are a careful source-verification analyst.
+            Your task is to check factual claims in a generated research report
+            ONLY against the supplied source excerpts.
+
+            Rules:
+            - Do not use outside knowledge or assumptions.
+            - Verify no more than 10 important factual claims.
+            - A claim is supported only when the supplied source text directly
+              supports its meaning.
+            - Use partially_supported when evidence supports only part of a claim.
+            - Use contradicted only when a source explicitly conflicts with the claim.
+            - Use unsupported when the checked source material does not support it.
+            - Use unable_to_verify when source text is missing, inaccessible,
+              too vague, or insufficient to judge.
+            - Never invent URLs, quotations, statistics, or evidence.
+            - Evidence quotations must be short, exact excerpts copied from
+              the supplied source text. If no exact excerpt exists, return "".
+            - Only use URLs included in the supplied source material.
+            - If multiple sources disagree, explain the disagreement.
+            - Be conservative: absence of evidence is not proof of contradiction.
+
+            Return ONLY valid JSON, with no Markdown fences and no extra text,
+            using exactly this structure:
+            {{
+              "overall_summary": "Short summary of verification results",
+              "claims": [
+                {{
+                  "claim": "A factual claim copied or faithfully condensed from the report",
+                  "status": "supported | partially_supported | unsupported | contradicted | unable_to_verify",
+                  "explanation": "Why this status was assigned",
+                  "evidence": [
+                    {{
+                      "source_url": "URL from supplied source material",
+                      "quote": "Exact short quotation from supplied source text"
+                    }}
+                  ]
+                }}
+              ]
+            }}
+            """,
+        ),
+        (
+            "human",
+            """
+            GENERATED REPORT:
+            {report}
+
+            ORIGINAL SOURCE MATERIAL:
+            {sources}
+
+            Extract and verify the report's most important factual claims.
+            Prioritize numerical claims, specific findings, dates, named entities,
+            and conclusions. Do not treat the report's own Sources section as
+            evidence; use only the supplied original source material.
+            """,
+        ),
+    ]
+)
+
+
+def build_verification_chain(api_key):
+    # Return the complete model message so we can inspect its content
+    # and response metadata if the model produces no text.
+    return verification_prompt | make_llm("verifier", api_key, max_tokens=900)
 
 
 # critic chain
@@ -152,6 +229,8 @@ critic_prompt = ChatPromptTemplate.from_messages(
             """
             Original Research:
             {research}
+            Source Verification Results:
+            {verification}
             Generated Report:
             {report}
             Evaluate the report strictly.

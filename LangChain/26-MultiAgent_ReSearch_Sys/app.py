@@ -302,6 +302,7 @@ with st.sidebar:
         🔎 Search Agent
         📖 Reader Agent
         ✍️ Writer Chain
+        🛡️ Source Verification Agent
         🧐 Critic Chain
         """)
     st.divider()
