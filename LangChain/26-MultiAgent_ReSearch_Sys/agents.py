@@ -143,7 +143,12 @@ verification_prompt = ChatPromptTemplate.from_messages(
 
             Rules:
             - Do not use outside knowledge or assumptions.
-            - Verify no more than 10 important factual claims.
+            - Verify no more than 5 important factual claims.
+            - Prioritize numerical claims, specific findings and important conclusions.
+            - Use no more than one evidence quotation per claim.
+            - Keep each evidence quotation under 25 words.
+            - Keep explanations to 1-2 short sentences.
+            - Return the JSON object immediately after verification.
             - A claim is supported only when the supplied source text directly
               supports its meaning.
             - Use partially_supported when evidence supports only part of a claim.
@@ -187,10 +192,12 @@ verification_prompt = ChatPromptTemplate.from_messages(
             ORIGINAL SOURCE MATERIAL:
             {sources}
 
-            Extract and verify the report's most important factual claims.
-            Prioritize numerical claims, specific findings, dates, named entities,
-            and conclusions. Do not treat the report's own Sources section as
-            evidence; use only the supplied original source material.
+            Extract and verify up to 5 important factual claims.
+
+            Prioritize numerical claims and important research findings.
+            Use only the supplied original source material.
+            Do not use the report's Sources section as evidence.
+            Keep the final JSON concise.
             """,
         ),
     ]
@@ -198,9 +205,19 @@ verification_prompt = ChatPromptTemplate.from_messages(
 
 
 def build_verification_chain(api_key):
-    # Return the complete model message so we can inspect its content
-    # and response metadata if the model produces no text.
-    return verification_prompt | make_llm("verifier", api_key, max_tokens=900)
+    verifier_llm = ChatGroq(
+        groq_api_key=api_key,
+        model_name=MODELS["verifier"],
+        temperature=0,
+        max_tokens=1400,
+        reasoning_effort="low",
+        model_kwargs={
+            "include_reasoning": False,
+            "response_format": {"type": "json_object"},
+        },
+    )
+
+    return verification_prompt | verifier_llm
 
 
 # critic chain
