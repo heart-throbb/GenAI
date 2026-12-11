@@ -1,3 +1,4 @@
+from urllib.parse import urlparse
 import validators
 import streamlit as st
 from datetime import datetime
@@ -79,56 +80,15 @@ combine_prompt = PromptTemplate(
 )
 
 # MAIN INPUT SECTION
-st.subheader("📥 Enter Content Source")
-col1, col2 = st.columns([3, 1])
-with col1:
+with st.container(border=True):
     source_url = st.text_input(
         "Website or YouTube URL",
         placeholder="https://www.youtube.com/watch?v=...",
         help="Paste a public website or YouTube video URL.",
         key="summarizer_url",
     )
-with col2:
-    st.write("")
-    st.write("")
-    summarize_button = st.button(
-        "✨ Generate Summary",
-        type="primary",
-        use_container_width=True,
-    )
-
-# INFORMATION CARDS
-col1, col2, col3 = st.columns(3)
-with col1:
-    st.markdown(
-        """
-        <div class="section-card">
-            <h3>🎥 YouTube</h3>
-            <p>Summarize video transcripts and extract key ideas.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-with col2:
-    st.markdown(
-        """
-        <div class="section-card">
-            <h3>🌐 Websites</h3>
-            <p>Extract and summarize online articles and webpages.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-with col3:
-    st.markdown(
-        """
-        <div class="section-card">
-            <h3>⚡ Map-Reduce</h3>
-            <p>Process lengthy content using intelligent text chunking.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    summarize_button = st.button("✨ Generate Summary", type="primary")
+    st.caption("🎥 YouTube videos need English or Urdu captions · 🌐 Public webpages")
 
 
 # SUMMARIZATION PROCESS
@@ -138,6 +98,7 @@ if summarize_button:
     elif not validators.url(source_url.strip()):
         st.error("Please enter a valid URL.")
     else:
+        status = None
         try:
             url = source_url.strip()
             # Initialize LLM
@@ -155,24 +116,18 @@ if summarize_button:
                 # LOAD CONTENT
 
                 status.write("📥 Loading source content...")
-                if "youtube.com" in url or "youtu.be" in url:
-                    # loader = YoutubeLoader.from_youtube_url(
-                    #     url,
-                    #     add_video_info=True,
-                    # )
+                host = (urlparse(url).hostname or "").lower()
+                if (
+                    host == "youtu.be"
+                    or host == "youtube.com"
+                    or host.endswith(".youtube.com")
+                ):
                     loader = YoutubeLoader.from_youtube_url(
                         url,
                         add_video_info=False,
                         language=["en", "ur"],
                     )
 
-                    documents = loader.load()
-
-                    if not documents:
-                        raise ValueError(
-                            "No transcript was found. This video may not have "
-                            "captions enabled or accessible."
-                        )
                     source_type = "YouTube Video"
                 else:
                     loader = UnstructuredURLLoader(
@@ -233,6 +188,8 @@ if summarize_button:
             st.success("Your summary is ready!")
 
         except Exception as error:
+            if status:
+                status.update(label="Summarization failed", state="error")
             st.error("Unable to summarize this content.")
             with st.expander("View error details"):
                 st.code(f"{type(error).__name__}: {error}")
@@ -256,23 +213,12 @@ if st.session_state.get("summarizer_result"):
         )
     with col3:
         st.metric("Source Type", result["source_type"])
-    st.markdown(
-        """
-        <div class="section-card">
-            <h3>✨ AI Summary</h3>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    st.markdown(result["summary"])
-    st.divider()
-    st.markdown("### 📎 Source Information")
-    st.write(result["url"])
+    with st.container(border=True):
+        st.markdown(result["summary"])
+    st.caption(f"Source: {result['url']}")
     st.download_button(
         "⬇️ Download Summary",
         data=result["summary"],
         file_name="content_summary.md",
         mime="text/markdown",
-        use_container_width=True,
     )
-    st.caption(f"Generated on {result['generated_at']}")

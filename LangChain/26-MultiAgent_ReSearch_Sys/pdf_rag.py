@@ -1,5 +1,7 @@
 import hashlib
+import html
 import tempfile
+import uuid
 from pathlib import Path
 import streamlit as st
 from langchain_classic.chains import (
@@ -26,10 +28,13 @@ def build_pdf_rag_chain(pdf_files, llm):
     documents = []
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        for index, (_, file_bytes) in enumerate(pdf_files):
+        for index, (filename, file_bytes) in enumerate(pdf_files):
             pdf_path = Path(temp_dir) / f"{index}.pdf"
             pdf_path.write_bytes(file_bytes)
-            documents.extend(PyPDFLoader(str(pdf_path)).load())
+            pages = PyPDFLoader(str(pdf_path)).load()
+            for page in pages:
+                page.metadata["source"] = filename
+            documents.extend(pages)
 
     if not documents:
         raise ValueError("No readable pages were found in the uploaded PDFs.")
@@ -46,6 +51,8 @@ def build_pdf_rag_chain(pdf_files, llm):
     vectorstore = Chroma.from_documents(
         documents=chunks,
         embedding=get_embeddings(),
+        # A unique name stops documents from mixing between chats and users.
+        collection_name=f"pdf-{uuid.uuid4().hex}",
     )
 
     retriever = vectorstore.as_retriever()
@@ -97,74 +104,61 @@ def build_pdf_rag_chain(pdf_files, llm):
     )
 
 
+def render_sources(documents):
+    with st.expander("📚 View Retrieved Sources"):
+        for index, document in enumerate(documents, start=1):
+            source = document.metadata.get("source", "Unknown document")
+            page = document.metadata.get("page")
+            label = f"**Source {index}:** {source}"
+            if page is not None:
+                label += f" · page {int(page) + 1}"
+            st.markdown(label)
+            st.caption(document.page_content[:700])
+
+
 def render_pdf_chat(api_key):
-    st.subheader("📚 Document Workspace")
-    st.write(
-        "Upload one or multiple PDF documents and interact "
-        "with them using conversational AI."
-    )
+    active = st.session_state.setdefault("pdf_active", {})
+    sessions = st.session_state.setdefault("pdf_rag_sessions", {})
+    histories = st.session_state.setdefault("pdf_chat_histories", {})
+    all_sources = st.session_state.setdefault("pdf_sources", {})
 
-    # SESSION ID
-    session_id = st.text_input(
-        "Chat Session Name",
-        value="default_session",
-        key="pdf_chat_session_id",
-        placeholder="Enter a session name",
-    ).strip()
+    # SETUP
+    with st.container(border=True):
+        st.session_state.setdefault("pdf_chat_session_id", "default_session")
+        session_id = st.text_input(
+            "Chat Session Name",
+            key="pdf_chat_session_id",
+            placeholder="Enter a session name",
+        ).strip()
 
-    # PDF UPLOAD
-    uploaded_files = st.file_uploader(
-        "📎 Upload PDF Documents",
-        type=["pdf"],
-        accept_multiple_files=True,
-        key="pdf_chat_uploads",
-        help="You can upload multiple PDF files.",
-    )
+        uploaded_files = st.file_uploader(
+            "Upload PDF documents",
+            type=["pdf"],
+            accept_multiple_files=True,
+            key="pdf_chat_uploads",
+        )
+        pdf_files = [(file.name, file.getvalue()) for file in (uploaded_files or [])]
 
-    pdf_files = [
-        (uploaded_file.name, uploaded_file.getvalue())
-        for uploaded_file in (uploaded_files or [])
-    ]
-
-    # FINGERPRINT
-    fingerprint = hashlib.sha256()
-    for filename, file_bytes in pdf_files:
-        fingerprint.update(filename.encode("utf-8"))
-        fingerprint.update(file_bytes)
-    session_key = f"{session_id}:{fingerprint.hexdigest()}"
-
-    # DOCUMENT INFORMATION
-    if pdf_files:
-        st.divider()
-        st.subheader("📄 Uploaded Documents")
-        cols = st.columns(min(len(pdf_files), 3))
-        for index, (filename, file_bytes) in enumerate(pdf_files):
-            with cols[index % len(cols)]:
-                st.markdown(
-                    f"""
-                    <div class="section-card">
-                        <h4>📄 {filename}</h4>
-                        <p>{len(file_bytes) / 1024:.1f} KB</p>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-    # PROCESS BUTTON
-    process_col, clear_col = st.columns([3, 1])
-    with process_col:
         process_button = st.button(
             "⚡ Process Documents",
             type="primary",
-            use_container_width=True,
-            disabled=(not pdf_files or not api_key.strip() or not session_id),
+            disabled=not pdf_files or not session_id,
             key="process_pdf_chat",
         )
-    with clear_col:
-        clear_button = st.button(
-            "🗑️ Clear Chat",
-            use_container_width=True,
-        )
+
+    for filename, file_bytes in pdf_files:
+        st.markdown(f"📄 {html.escape(filename)} · {len(file_bytes) / 1024:.1f} KB")
+
+    # Which document set is this? With no upload (for example after switching
+    # pages) reuse the last one processed under this session name.
+    if pdf_files:
+        fingerprint = hashlib.sha256()
+        for filename, file_bytes in pdf_files:
+            fingerprint.update(filename.encode("utf-8"))
+            fingerprint.update(file_bytes)
+        session_key = f"{session_id}:{fingerprint.hexdigest()}"
+    else:
+        session_key = active.get(session_id, {}).get("key")
 
     # PROCESS DOCUMENTS
     if process_button:
@@ -175,62 +169,42 @@ def render_pdf_chat(api_key):
                     model_name="openai/gpt-oss-120b",
                     temperature=0,
                 )
-                chain = build_pdf_rag_chain(
-                    pdf_files,
-                    llm,
-                )
-                sessions = st.session_state.setdefault(
-                    "pdf_rag_sessions",
-                    {},
-                )
-                sessions[session_key] = chain
-                st.session_state.pdf_active_session = session_key
+                sessions[session_key] = build_pdf_rag_chain(pdf_files, llm)
             st.success("Your documents have been processed successfully!")
         except Exception as error:
             st.error(f"Could not process documents: {error}")
 
-    # GET ACTIVE CHAIN
-    sessions = st.session_state.get(
-        "pdf_rag_sessions",
-        {},
-    )
     chain = sessions.get(session_key)
-
-    # CLEAR CHAT
-    if clear_button:
-        histories = st.session_state.get(
-            "pdf_chat_histories",
-            {},
-        )
-        if session_key in histories:
-            histories[session_key].clear()
-        st.rerun()
-
-    # CHAT INTERFACE
     if not chain:
         st.info(
             "📥 Upload your PDF files and click "
             "**Process Documents** to start chatting."
         )
         return
-    st.divider()
-    st.subheader("💬 Conversation")
-    chat_histories = st.session_state.get(
-        "pdf_chat_histories",
-        {},
-    )
-    history = chat_histories.get(
-        session_key,
-        ChatMessageHistory(),
-    )
 
-    # DISPLAY HISTORY
-    for message in history.messages:
+    if pdf_files:
+        active[session_id] = {"key": session_key, "names": [n for n, _ in pdf_files]}
+
+    history = histories.get(session_key, ChatMessageHistory())
+    sources = all_sources.setdefault(session_key, {})
+
+    # CONVERSATION
+    title_col, clear_col = st.columns([3, 1], vertical_alignment="bottom")
+    title_col.subheader("💬 Conversation")
+    if clear_col.button("🗑️ Clear Chat", width="stretch"):
+        history.clear()
+        sources.clear()
+        st.rerun()
+    names = active.get(session_id, {}).get("names", [])
+    st.caption("Answering from: " + ", ".join(names))
+
+    for index, message in enumerate(history.messages):
         role = "assistant" if message.type == "ai" else "user"
         with st.chat_message(role):
             st.markdown(message.content)
+            if sources.get(index):
+                render_sources(sources[index])
 
-    # CHAT INPUT
     question = st.chat_input("Ask anything about your uploaded documents...")
     if question:
         with st.chat_message("user"):
@@ -243,32 +217,10 @@ def render_pdf_chat(api_key):
                         config={"configurable": {"session_id": session_key}},
                     )
                 st.markdown(response["answer"])
-
-                # SOURCE CITATIONS
-                retrieved_docs = response.get(
-                    "context",
-                    [],
-                )
-                if retrieved_docs:
-                    with st.expander("📚 View Retrieved Sources"):
-                        for index, document in enumerate(
-                            retrieved_docs,
-                            start=1,
-                        ):
-                            metadata = document.metadata
-                            source = metadata.get(
-                                "source",
-                                "Unknown document",
-                            )
-                            page = metadata.get(
-                                "page",
-                                None,
-                            )
-                            st.markdown(f"**Source {index}:** {source}")
-                            if page is not None:
-                                st.caption(f"Page {int(page) + 1}")
-                            st.write(document.page_content[:700])
-                            st.divider()
-
+                documents = response.get("context", [])
+                if documents:
+                    # Saved by the answer's position so it survives reruns.
+                    sources[len(histories[session_key].messages) - 1] = documents
+                    render_sources(documents)
         except Exception as error:
             st.error(f"Could not answer your question: {error}")

@@ -29,31 +29,25 @@ if not api_key:
 
 
 # RESEARCH INPUT
-st.subheader("📝 Research Configuration")
-topic = st.text_area(
-    "What would you like to research?",
-    placeholder=(
-        "Example: Latest advancements in Retrieval Augmented "
-        "Generation (RAG) in 2026"
-    ),
-    height=120,
-    key="research_topic_input",
-)
-
-col1, col2 = st.columns([1, 3])
-with col1:
+with st.container(border=True):
+    topic = st.text_area(
+        "What would you like to research?",
+        placeholder=(
+            "Example: Latest advancements in Retrieval Augmented "
+            "Generation (RAG) in 2026"
+        ),
+        height=110,
+        key="research_topic_input",
+    )
     run_button = st.button(
         "🚀 Start Research",
         type="primary",
-        use_container_width=True,
-        disabled=not topic.strip() or not api_key,
+        disabled=not api_key,
     )
-with col2:
-    if st.session_state.research_result:
-        if st.button("🗑️ Clear Previous Results"):
-            st.session_state.research_result = None
-            st.session_state.research_topic = ""
-            st.rerun()
+
+if run_button and not topic.strip():
+    st.error("Please enter a research topic.")
+    run_button = False
 
 # PIPELINE
 if run_button:
@@ -72,6 +66,7 @@ if run_button:
         expanded=True,
     )
     stage_elements = {}
+    current_step = 1
 
     with status:
         for step, name in stage_names.items():
@@ -79,7 +74,11 @@ if run_button:
             stage_elements[step].markdown(f"⏳ **{name}** — Waiting...")
 
         def progress_callback(step, message):
-            progress_bar.progress(min(step / len(stage_names), 0.99))
+            global current_step
+            current_step = step
+            for done in range(1, step):
+                stage_elements[done].markdown(f"✅ **{stage_names[done]}** — Completed")
+            progress_bar.progress((step - 1) / len(stage_names))
             stage_elements[step].markdown(f"🔄 **{stage_names[step]}** — {message}")
 
         try:
@@ -92,6 +91,7 @@ if run_button:
                 stage_elements[step].markdown(f"✅ **{name}** — Completed")
 
             progress_bar.progress(100)
+            result["generated_at"] = datetime.now().strftime("%d %B %Y, %I:%M %p")
             st.session_state.research_result = result
             status.update(
                 label="Research completed successfully!",
@@ -101,6 +101,9 @@ if run_button:
             st.success("Your research report is ready!")
 
         except Exception as error:
+            stage_elements[current_step].markdown(
+                f"❌ **{stage_names[current_step]}** — Failed"
+            )
             status.update(
                 label="Research pipeline failed",
                 state="error",
@@ -115,7 +118,12 @@ if st.session_state.research_result:
     result = st.session_state.research_result
     st.divider()
     st.header("📊 Research Dashboard")
-    st.caption(f"Research Topic: {st.session_state.research_topic}")
+    info_col, clear_col = st.columns([3, 1], vertical_alignment="center")
+    info_col.caption(f"Topic: {st.session_state.research_topic}")
+    if clear_col.button("🗑️ Clear results", width="stretch"):
+        st.session_state.research_result = None
+        st.session_state.research_topic = ""
+        st.rerun()
     sources = result.get("sources", [])
     urls = result.get("urls", [])
 
@@ -151,7 +159,7 @@ if st.session_state.research_result:
             data=report_text,
             file_name="research_report.md",
             mime="text/markdown",
-            use_container_width=True,
+            width="stretch",
         )
 
     # SEARCH RESULTS
@@ -295,9 +303,7 @@ if st.session_state.research_result:
 
         st.markdown(feedback_text)
     st.divider()
-    st.caption(
-        f"Report generated on " f"{datetime.now().strftime('%d %B %Y, %I:%M %p')}"
-    )
+    st.caption(f"Report generated on {result.get('generated_at', 'unknown date')}")
 
 elif not run_button:
     st.info(

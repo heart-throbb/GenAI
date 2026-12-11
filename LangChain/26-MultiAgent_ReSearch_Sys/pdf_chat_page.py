@@ -5,10 +5,7 @@ st.markdown(
     """
     <div class="hero">
         <h1>📄 Intelligent PDF Chat</h1>
-        <p>
-            Upload your documents, understand their content,
-            and ask questions using conversational AI.
-        </p>
+        <p>Upload your documents and ask questions about them.</p>
     </div>
     """,
     unsafe_allow_html=True,
